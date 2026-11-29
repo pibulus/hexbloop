@@ -4,6 +4,10 @@
 
 ![Hexbloop Interface](https://img.shields.io/badge/Interface-Hexagonal%20Mystical-purple) ![Moon Phase](https://img.shields.io/badge/Moon%20Phase-Influenced-blue) ![Audio Processing](https://img.shields.io/badge/Audio-Sox%20%2B%20FFmpeg-green)
 
+| [hexbloop.app](https://hexbloop.app) | Native macOS App |
+| :---: | :---: |
+| ![Hexbloop website — Bloop your audio. Bless your mess.](screenshots/hero.png) | ![Hexbloop desktop app with hexagonal dropzone and batch audio bar](screenshots/app.png) |
+
 ## ✨ What is Hexbloop?
 
 Hexbloop is a **chaos magic audio engine** that enhances your audio files with mystical digital processing influenced by natural forces. Originally built in Swift for macOS, this Electron version breaks free from Apple's sandboxing restrictions while preserving all the mystical functionality.
