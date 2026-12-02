@@ -36,8 +36,9 @@
     "chaos",
     "magic"
   ],
-  "author": "Hexbloop Audio Labs",
-  "license": "ISC",
+  "author": "Made by Pablo",
+  "private": true,
+  "license": "UNLICENSED",
   "repository": {
     "type": "git",
     "url": "https://github.com/pibulus/hexbloop.git"
