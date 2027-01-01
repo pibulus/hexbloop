@@ -171,6 +171,20 @@ class LunarProcessor {
         }
     }
     
+    static getMoodForInfluence(type) {
+        switch (type) {
+            case 'dark': return 'darker';
+            case 'building': return 'building warmth';
+            case 'balanced': return 'punchy';
+            case 'growing': return 'open';
+            case 'ethereal': return 'brighter';
+            case 'reflective': return 'warm';
+            case 'releasing': return 'lo-fi';
+            case 'fading': return 'muffled warmth';
+            default: return 'lunar';
+        }
+    }
+
     static getInfluencedParameters(now = new Date()) {
         const moonPhase = this.getMoonPhase(now);
         const timeInfluence = this.getTimeInfluence(now);
@@ -178,11 +192,14 @@ class LunarProcessor {
         // Combine moon + time influences
         const base = moonPhase.influence;
         const time = timeInfluence;
+        const mood = this.getMoodForInfluence(moonPhase.influence.type);
         
         return {
             moonPhase: moonPhase.name,
             timeOfDay: time.type,
             influence: moonPhase.influence.type,
+            mood,
+            settingLabel: `${moonPhase.name} · ${mood}`,
             
             // Apply time modifiers to moon base
             overdrive: Math.max(1.0, base.overdrive * time.modifier),

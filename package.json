@@ -25,7 +25,9 @@
     "clean": "rm -rf node_modules package-lock.json",
     "clean:install": "npm run clean && npm install",
     "postinstall": "electron-builder install-app-deps",
-    "vendor:setup": "node scripts/download-vendor-binaries.js"
+    "vendor:setup": "node scripts/download-vendor-binaries.js",
+    "listening": "node scripts/matched-listening-test.js",
+    "test:lunar": "node test/lunar-tape.test.js"
   },
   "keywords": [
     "audio",
@@ -43,7 +45,7 @@
     "type": "git",
     "url": "https://github.com/pibulus/hexbloop.git"
   },
-  "description": "🔮 Hexbloop - Chaos Magic Audio Engine. Transform your audio with mystical digital processing influenced by natural forces.",
+  "description": "\ud83d\udd2e Hexbloop - Chaos Magic Audio Engine. Transform your audio with mystical digital processing influenced by natural forces.",
   "build": {
     "appId": "com.hexbloop.audio",
     "productName": "Hexbloop",
@@ -78,7 +80,14 @@
       "!assets/manifest.json"
     ],
     "mac": {
-      "target": [{ "target": "dmg", "arch": ["arm64"] }],
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
       "minimumSystemVersion": "15.0",
       "category": "public.app-category.music",
       "icon": "assets/icon.icns",

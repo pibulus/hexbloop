@@ -14,11 +14,15 @@ const SETTINGS_VERSION = 2;
 const DEFAULT_SETTINGS = {
     settingsVersion: SETTINGS_VERSION,
     processing: {
-        compressing: true,      // Sox effects (lunar-influenced distortion, filters)
-        mastering: true,        // FFmpeg mastering (EQ, compression, limiting)
-        coverArt: true,         // Procedural artwork generation
+        compressing: true,      // Lunar Tape: sox effects (lunar-influenced saturation, EQ, dynamics)
+        echo: false,            // Space send: lunar echo is off unless switched in
+        mastering: true,        // Master: FFmpeg mastering (EQ, compression, limiting)
+        coverArt: true,         // Sleeve artwork generation
         metadata: true,
         renaming: true
+    },
+    lunar: {
+        pin: ''                 // JSON snapshot of a pinned lunar setting ('' = follow tonight's moon)
     },
     metadata: {
         mode: 'generated',     // 'generated' | 'custom' — independent of renaming
@@ -70,10 +74,14 @@ const SETTINGS_SCHEMA = {
     settingsVersion: 'number',
     processing: {
         compressing: 'boolean',
+        echo: 'boolean',
         mastering: 'boolean',
         coverArt: 'boolean',
         metadata: 'boolean',
         renaming: 'boolean'
+    },
+    lunar: {
+        pin: 'string'
     },
     metadata: {
         mode: ['generated', 'custom'],

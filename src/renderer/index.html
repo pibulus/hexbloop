@@ -14,14 +14,17 @@
         <div class="background"></div>
         <div class="top-hud hud" id="topHUD">
         <div class="module-switches" role="group" aria-label="Processing controls">
-            <label class="processing-switch" data-hint="Tape saturation · echo"><input type="checkbox" role="switch" data-main-switch="compressing" aria-label="Lunar Tape · tape saturation and echo"><span>Lunar Tape</span></label>
+            <span class="switch-group-label" aria-hidden="true">Sound</span>
+            <label class="processing-switch" data-hint="Tape saturation · EQ · dynamics"><input type="checkbox" role="switch" data-main-switch="compressing" aria-label="Lunar Tape · tape saturation, EQ and dynamics"><span>Lunar Tape</span></label>
+            <label class="processing-switch processing-switch--sub" data-hint="Space send · off by default"><input type="checkbox" role="switch" data-main-switch="echo" aria-label="Echo · space send, off by default"><span>Echo</span></label>
             <label class="processing-switch" data-hint="EQ · loudness"><input type="checkbox" role="switch" data-main-switch="mastering" aria-label="Master · EQ and loudness"><span>Master</span></label>
-            <label class="processing-switch" data-hint="Image or sidecar"><input type="checkbox" role="switch" data-main-switch="coverArt" aria-label="Artwork · image or sidecar"><span>Artwork</span></label>
+            <span class="switch-group-label" aria-hidden="true">Sleeve</span>
+            <label class="processing-switch" data-hint="Cover art · image or sidecar"><input type="checkbox" role="switch" data-main-switch="coverArt" aria-label="Artwork · image or sidecar"><span>Artwork</span></label>
             <label class="processing-switch" data-hint="Text tags"><input type="checkbox" role="switch" data-main-switch="metadata" aria-label="Metadata · text tags"><span>Metadata</span></label>
             <label class="processing-switch" data-hint="New filename"><input type="checkbox" role="switch" data-main-switch="renaming" aria-label="Rename · new filename"><span>Rename</span></label>
         </div>
         <details class="format-menu" id="formatMenu">
-            <summary aria-label="Output format">Format: <span id="currentFormat">Source</span><span class="format-chevron" aria-hidden="true">⌄</span></summary>
+            <summary aria-label="Output format and bitrate">Output: <span id="currentFormat">Source</span><span class="format-chevron" aria-hidden="true">⌄</span></summary>
             <div class="format-options" role="group" aria-label="Output format">
             <label><input type="radio" name="quick-format" value="source"><span>Source</span></label>
             <label><input type="radio" name="quick-format" value="mp3"><span>MP3</span></label>
@@ -29,6 +32,16 @@
             <label><input type="radio" name="quick-format" value="flac"><span>FLAC</span></label>
             </div>
         </details>
+        </div>
+        <div class="lunar-row" id="lunarRow">
+            <span class="lunar-label" id="lunarLabel">Lunar setting</span>
+            <button type="button" class="lunar-pin" id="lunarPin" aria-pressed="false" title="Pin this lunar sound for every batch until unpinned">Pin</button>
+        </div>
+        <div class="preset-row" id="presetRow" role="group" aria-label="Quick recipes">
+            <span class="preset-row__label">Start with</span>
+            <button type="button" class="preset-chip" data-preset="sleeve" title="Same audio, suddenly a record: Artwork + Metadata + Rename only">Sleeve only</button>
+            <button type="button" class="preset-chip" data-preset="level" title="Level only: Master on, everything else off">Level only</button>
+            <button type="button" class="preset-chip" data-preset="moonTape" title="Moon tape: all five stages on">Moon tape</button>
         </div>
         <p id="idleState" class="idle-state" role="status" aria-live="polite"></p>
         <p id="firstRunHint" class="first-run-hint" hidden>Drop audio or a folder · click to browse<span>Originals stay untouched.</span></p>

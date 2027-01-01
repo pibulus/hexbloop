@@ -152,3 +152,79 @@
     .batch-receipt #receiptPosition { max-width: 150px; }
 }
 @media (prefers-reduced-motion: reduce) { .hud { transition: none; } }
+
+/* Sound / Sleeve / Output clarity + lunar setting + quick recipes */
+.switch-group-label {
+    align-self: center;
+    padding: 0 4px 0 2px;
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: rgba(255, 254, 247, .34);
+}
+.processing-switch--sub span { font-size: 11px; }
+.module-switches:has([data-main-switch="compressing"]:not(:checked)) .processing-switch--sub { opacity: .45; }
+.lunar-row,
+.preset-row {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    z-index: 111;
+    white-space: nowrap;
+}
+.lunar-row {
+    top: 80px;
+    padding: 4px 6px 4px 12px;
+    border: 1px solid rgba(255, 254, 247, .09);
+    border-radius: 999px;
+    background: rgba(18, 13, 26, .5);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    color: rgba(255, 254, 247, .78);
+    font: 11px -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+    opacity: .82;
+    transition: opacity 200ms ease;
+}
+.lunar-row:hover { opacity: 1; }
+.lunar-label { font-weight: 500; }
+.lunar-pin {
+    border: 0;
+    border-radius: 999px;
+    padding: 3px 9px;
+    background: rgba(232, 121, 249, .16);
+    color: #f5d0fe;
+    font: 600 10.5px -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+    cursor: pointer;
+}
+.lunar-pin:hover { background: rgba(232, 121, 249, .28); }
+.lunar-pin[aria-pressed="true"] { background: #e879f9; color: #1a0b2e; }
+.preset-row { top: 112px; opacity: .85; transition: opacity 200ms ease; }
+.preset-row:hover { opacity: 1; }
+.preset-row__label {
+    font-size: 9.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .12em;
+    color: rgba(255, 254, 247, .4);
+    margin-right: 2px;
+}
+.preset-chip {
+    border: 1px solid rgba(255, 254, 247, .12);
+    border-radius: 999px;
+    padding: 4px 10px;
+    background: rgba(18, 13, 26, .5);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    color: rgba(255, 254, 247, .78);
+    font: 600 10.5px -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+    cursor: pointer;
+    transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+.preset-chip:hover { border-color: rgba(232, 121, 249, .5); color: #fffef7; }
+.preset-chip:focus-visible, .lunar-pin:focus-visible { outline: 2px solid #e879f9; outline-offset: 2px; }
+.preset-chip.is-active { background: rgba(232, 121, 249, .22); border-color: rgba(232, 121, 249, .62); color: #fffef7; }
+.app-container:is(.has-receipt, .is-processing) :is(.preset-row, .lunar-row) { display: none; }

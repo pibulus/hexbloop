@@ -12,6 +12,7 @@ const { spawn } = require('child_process');
 
 // Audio processing modules
 const AudioProcessor = require('./src/audio-processor');
+const LunarProcessor = require('./src/lunar-processor');
 const NameGenerator = require('./src/name-generator');
 const BatchNamingEngine = require('./src/batch/batch-naming-engine');
 
@@ -522,7 +523,7 @@ ipcMain.handle('get-settings', async () => {
     }
 });
 
-const MAIN_SWITCHES = new Set(['mastering', 'compressing', 'coverArt', 'metadata', 'renaming']);
+const MAIN_SWITCHES = new Set(['mastering', 'compressing', 'echo', 'coverArt', 'metadata', 'renaming']);
 ipcMain.handle('set-main-switch', async (_event, name, enabled) => {
     if (!MAIN_SWITCHES.has(name) || typeof enabled !== 'boolean') {
         throw new Error('Invalid processing switch');
@@ -538,6 +539,50 @@ ipcMain.handle('set-output-format', async (_event, format) => {
     await preferencesManager.whenReady();
     await preferencesManager.updateSetting('output.format', format);
     return preferencesManager.getSettings();
+});
+
+// Named switch recipes: the three ways in (sleeve, level, moon tape).
+const PROCESSING_PRESETS = {
+    sleeve: { compressing: false, mastering: false, coverArt: true, metadata: true, renaming: true },
+    level: { compressing: false, mastering: true, coverArt: false, metadata: false, renaming: false },
+    moonTape: { compressing: true, mastering: true, coverArt: true, metadata: true, renaming: true }
+};
+ipcMain.handle('apply-preset', async (_event, presetName) => {
+    const preset = PROCESSING_PRESETS[presetName];
+    if (!preset) throw new Error('Invalid preset');
+    const preferencesManager = getPreferencesManager();
+    await preferencesManager.whenReady();
+    await preferencesManager.updateSettings({ processing: preset });
+    return preferencesManager.getSettings();
+});
+
+// Human-readable description of tonight's lunar setting (or the pinned one).
+function describeLunarSetting(settings) {
+    const pinned = AudioProcessor.parsePinnedLunar(settings?.lunar?.pin);
+    if (pinned) {
+        return { pinned: true, label: pinned.settingLabel, description: pinned.description };
+    }
+    const live = LunarProcessor.getInfluencedParameters();
+    return { pinned: false, label: live.settingLabel, description: live.description };
+}
+ipcMain.handle('get-lunar-info', async () => {
+    const preferencesManager = getPreferencesManager();
+    await preferencesManager.whenReady();
+    return describeLunarSetting(preferencesManager.getSettings());
+});
+ipcMain.handle('set-lunar-pin', async (_event, pinned) => {
+    if (typeof pinned !== 'boolean') throw new Error('Invalid pin state');
+    const preferencesManager = getPreferencesManager();
+    await preferencesManager.whenReady();
+    if (pinned) {
+        const snapshot = LunarProcessor.getInfluencedParameters();
+        snapshot.pinnedAt = new Date().toISOString();
+        await preferencesManager.updateSetting('lunar.pin', JSON.stringify(snapshot));
+    } else {
+        await preferencesManager.updateSetting('lunar.pin', '');
+    }
+    const settings = preferencesManager.getSettings();
+    return { settings, lunar: describeLunarSetting(settings) };
 });
 
 // === Preferences IPC Handlers ===

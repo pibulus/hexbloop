@@ -84,13 +84,18 @@ class AudioProcessor {
             console.log(`📝 Using custom metadata`);
         }
         
-        const lunarInfluence = processingConfig.stages.compressing ? LunarProcessor.getInfluencedParameters() : null;
+        const pinnedLunar = this.parsePinnedLunar(settings.lunar?.pin);
+        const lunarInfluence = processingConfig.stages.compressing
+            ? (pinnedLunar || LunarProcessor.getInfluencedParameters()) : null;
         const compressionProfile = lunarInfluence ? {
             overdrive: lunarInfluence.overdrive,
             bass: lunarInfluence.bass,
             treble: lunarInfluence.treble,
-            echo: lunarInfluence.echo,
-            compand: lunarInfluence.compand
+            // Echo sits behind the Echo switch and stays off by default.
+            echo: settings.processing.echo === true ? lunarInfluence.echo : null,
+            compand: lunarInfluence.compand,
+            settingLabel: lunarInfluence.settingLabel,
+            pinned: Boolean(pinnedLunar)
         } : null;
         
         // Create unique temp directory for this processing job
@@ -417,19 +422,58 @@ class AudioProcessor {
     static buildSoxArgs(inputPath, outputPath, influences) {
         const ratio = influences.compand.ratio || 3;
         const compandCurve = this.buildCompandCurve(ratio);
-        return [
+        const args = [
             inputPath,
             outputPath,
             'gain', '-4',                             // Headroom before saturation
             'overdrive', influences.overdrive.toString(), '2.0',  // Tape saturation (lower gain=warmer)
             'bass', `+${influences.bass}`,            // Low warmth
-            'treble', influences.treble >= 0 ? `+${influences.treble}` : influences.treble.toString(),
+            'treble', influences.treble >= 0 ? `+${influences.treble}` : influences.treble.toString()
+        ];
+        if (influences.echo) {
             // Sox: gain-in, gain-out, delay (ms), decay.
-            'echo', '0.8', '0.85', String(Math.round(influences.echo.delay * 1000)),
-            String(influences.echo.decay),
+            args.push('echo', '0.8', '0.85', String(Math.round(influences.echo.delay * 1000)),
+                String(influences.echo.decay));
+        }
+        args.push(
             'compand', `${influences.compand.attack},0.2`, compandCurve, '-3', '-40', '0.05',  // Tape glue
             'gain', '-n', '-1'                        // Preserve the input rate
-        ];
+        );
+        return args;
+    }
+
+    /** Parse a pinned lunar snapshot (stored as JSON in settings.lunar.pin). */
+    static parsePinnedLunar(raw) {
+        if (!raw || typeof raw !== 'string') return null;
+        try {
+            const parsed = JSON.parse(raw);
+            if (!parsed || typeof parsed !== 'object') return null;
+            const overdrive = Number(parsed.overdrive);
+            const bass = Number(parsed.bass);
+            const treble = Number(parsed.treble);
+            const compand = parsed.compand ? {
+                attack: Number(parsed.compand.attack),
+                ratio: Number(parsed.compand.ratio)
+            } : null;
+            if (![overdrive, bass, treble].every(Number.isFinite) || !compand ||
+                !Number.isFinite(compand.attack) || !Number.isFinite(compand.ratio)) return null;
+            const delay = Number(parsed.echo?.delay);
+            const decay = Number(parsed.echo?.decay);
+            const echo = Number.isFinite(delay) && Number.isFinite(decay) && delay > 0 && decay > 0
+                ? { delay, decay } : { delay: 0.3, decay: 0.05 };
+            return {
+                moonPhase: typeof parsed.moonPhase === 'string' ? parsed.moonPhase : 'Pinned',
+                timeOfDay: typeof parsed.timeOfDay === 'string' ? parsed.timeOfDay : 'pinned',
+                influence: typeof parsed.influence === 'string' ? parsed.influence : 'pinned',
+                mood: typeof parsed.mood === 'string' ? parsed.mood : '',
+                settingLabel: typeof parsed.settingLabel === 'string' && parsed.settingLabel
+                    ? parsed.settingLabel : `${parsed.moonPhase || 'Pinned'} lunar setting`,
+                description: typeof parsed.description === 'string' ? parsed.description : 'Pinned lunar setting',
+                overdrive, bass, treble, echo, compand
+            };
+        } catch {
+            return null;
+        }
     }
 
     static async processSox(inputPath, outputPath, influences) {
@@ -594,14 +638,17 @@ class AudioProcessor {
             // FFmpeg fallback: tape-saturation emulation via soft clipping + gentle compand
             const ratio = influences.compand?.ratio || 3;
             const attackMs = Math.round((influences.compand?.attack || 0.06) * 1000);
-            const soxLikeFilters = [
+            const filters = [
                 'volume=-4dB',
                 `bass=g=${influences.bass}:f=90`,
                 `treble=g=${influences.treble}`,
-                `asoftclip=type=tanh:threshold=${Math.max(0.55, Math.min(0.9, 0.85 - (influences.overdrive - 1) * 0.08)).toFixed(2)}`,
-                `aecho=0.8:0.85:${Math.round(influences.echo.delay * 1000)}:${influences.echo.decay}`,
-                `acompressor=threshold=-22dB:ratio=${ratio}:attack=${attackMs}:release=120:makeup=1`
-            ].join(',');
+                `asoftclip=type=tanh:threshold=${Math.max(0.55, Math.min(0.9, 0.85 - (influences.overdrive - 1) * 0.08)).toFixed(2)}`
+            ];
+            if (influences.echo) {
+                filters.push(`aecho=0.8:0.85:${Math.round(influences.echo.delay * 1000)}:${influences.echo.decay}`);
+            }
+            filters.push(`acompressor=threshold=-22dB:ratio=${ratio}:attack=${attackMs}:release=120:makeup=1`);
+            const soxLikeFilters = filters.join(',');
             
             ffmpeg(inputPath)
                 .audioFilters(soxLikeFilters)

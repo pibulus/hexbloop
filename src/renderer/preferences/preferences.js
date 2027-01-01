@@ -674,6 +674,7 @@ class PreferencesController {
         // Define allowed settings structure
         const allowedPaths = [
             'processing.compressing',
+            'processing.echo',
             'processing.mastering', 
             'processing.coverArt',
             'processing.metadata',

@@ -75,6 +75,7 @@ class HexbloopMystic {
         this.initBatchControls();
         document.getElementById('idleRail').appendChild(document.getElementById('utilityRail'));
         this.initProcessingSwitches();
+        this.initLunarControls();
         this.initHUD();
         document.getElementById('firstRunHint').hidden = localStorage.getItem('hexbloop-first-output') === 'done';
 
@@ -153,6 +154,12 @@ class HexbloopMystic {
     async initProcessingSwitches() {
         const controls = [...document.querySelectorAll('[data-main-switch]')];
         const formats = [...document.querySelectorAll('input[name="quick-format"]')];
+        const presetButtons = [...document.querySelectorAll('[data-preset]')];
+        const PRESETS = {
+            sleeve: { compressing: false, mastering: false, coverArt: true, metadata: true, renaming: true },
+            level: { compressing: false, mastering: true, coverArt: false, metadata: false, renaming: false },
+            moonTape: { compressing: true, mastering: true, coverArt: true, metadata: true, renaming: true }
+        };
         const render = (settings) => {
             this.currentSettings = settings;
             controls.forEach(control => { control.checked = Boolean(settings.processing[control.dataset.mainSwitch]); });
@@ -166,6 +173,13 @@ class HexbloopMystic {
             const destination = document.getElementById('outputDestination');
             document.getElementById('outputPathText').textContent = settings.ui.outputFolder;
             destination.title = `Open ${settings.ui.outputFolder}`;
+            presetButtons.forEach(button => {
+                const preset = PRESETS[button.dataset.preset];
+                if (!preset) return;
+                button.classList.toggle('is-active',
+                    Object.entries(preset).every(([key, value]) => Boolean(settings.processing[key]) === value));
+            });
+            this.refreshLunarInfo();
         };
         try { render(await window.electronAPI.getSettings()); }
         catch (error) { console.error('Processing settings unavailable:', error); }
@@ -188,6 +202,41 @@ class HexbloopMystic {
                 document.querySelector('#formatMenu summary').focus();
             }
         }));
+        presetButtons.forEach(button => button.addEventListener('click', async () => {
+            presetButtons.forEach(b => { b.disabled = true; });
+            try { render(await window.electronAPI.applyPreset(button.dataset.preset)); }
+            catch (error) { console.error('Preset not applied:', error); }
+            finally { presetButtons.forEach(b => { b.disabled = false; }); }
+        }));
+    }
+
+    initLunarControls() {
+        const pinButton = document.getElementById('lunarPin');
+        pinButton?.addEventListener('click', async () => {
+            pinButton.disabled = true;
+            try {
+                const result = await window.electronAPI.setLunarPin(!this.lunarInfo?.pinned);
+                if (result?.lunar) this.renderLunarInfo(result.lunar);
+            } catch (error) { console.error('Lunar pin not saved:', error); }
+            finally { pinButton.disabled = false; }
+        });
+    }
+
+    async refreshLunarInfo() {
+        if (typeof window.electronAPI?.getLunarInfo !== 'function') return;
+        try { this.renderLunarInfo(await window.electronAPI.getLunarInfo()); }
+        catch (error) { console.error('Lunar setting unavailable:', error); }
+    }
+
+    renderLunarInfo(info) {
+        this.lunarInfo = info;
+        const label = document.getElementById('lunarLabel');
+        const pinButton = document.getElementById('lunarPin');
+        if (label) label.textContent = info?.pinned ? `Pinned · ${info.label}` : `Tonight · ${info.label}`;
+        if (pinButton) {
+            pinButton.textContent = info?.pinned ? 'Unpin' : 'Pin';
+            pinButton.setAttribute('aria-pressed', String(Boolean(info?.pinned)));
+        }
     }
     
     initProgressListeners() {
