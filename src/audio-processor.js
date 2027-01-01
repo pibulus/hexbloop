@@ -281,9 +281,12 @@ class AudioProcessor {
                 ];
                 const genreIdx = Math.floor((moonData.illumination || 0.5) * genres.length) % genres.length;
 
+                // Never credit the machine as the artist: use the user's configured
+                // artist name if one exists, otherwise omit the field.
+                const generatedArtist = String(settings.metadata.artist || '').trim();
                 return {
                     title: finalName,
-                    artist: 'Hexbloop',
+                    ...(generatedArtist ? { artist: generatedArtist } : {}),
                     album: albums[albumIdx],
                     year: now.getFullYear(),
                     date: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`,

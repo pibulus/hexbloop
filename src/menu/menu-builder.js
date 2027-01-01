@@ -103,16 +103,16 @@ class MenuBuilder {
                         label: 'Audio Processing',
                         submenu: [
                             {
+                                label: 'Lunar Tape · tape saturation & echo',
+                                type: 'checkbox',
+                                checked: this.preferencesManager.getSetting('processing.compressing'),
+                                click: (menuItem) => this.toggleProcessingOption('processing.compressing', menuItem.checked)
+                            },
+                            {
                                 label: 'Master · EQ and loudness',
                                 type: 'checkbox',
                                 checked: this.preferencesManager.getSetting('processing.mastering'),
                                 click: (menuItem) => this.toggleProcessingOption('processing.mastering', menuItem.checked)
-                            },
-                            {
-                                label: 'Compress · Lunar tape color',
-                                type: 'checkbox',
-                                checked: this.preferencesManager.getSetting('processing.compressing'),
-                                click: (menuItem) => this.toggleProcessingOption('processing.compressing', menuItem.checked)
                             },
                             {
                                 label: 'Artwork · image or sidecar',

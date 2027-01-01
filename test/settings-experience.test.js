@@ -40,7 +40,7 @@ const { DEFAULT_SETTINGS } = require('../src/shared/settings-schema');
     assert.deepStrictEqual(updates, [['output.format', 'flac']]);
     const audio = items.find(item => item.label === 'Audio Processing');
     assert.deepStrictEqual(audio.submenu.filter(item => item.type === 'checkbox').map(item => item.label),
-        ['Master · EQ and loudness', 'Compress · Lunar tape color', 'Artwork · image or sidecar', 'Metadata', 'Rename']);
+        ['Lunar Tape · tape saturation & echo', 'Master · EQ and loudness', 'Artwork · image or sidecar', 'Metadata', 'Rename']);
     await builder.showAbout();
     assert.deepStrictEqual(dialogs.at(-1).buttons, ['Website', 'Licenses', 'Close']);
     assert(!/Sox|pipeline|technical excellence/.test(dialogs.at(-1).detail));

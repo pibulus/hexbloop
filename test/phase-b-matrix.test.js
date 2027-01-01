@@ -149,7 +149,10 @@ async function matrix() {
                     if (originalTags[key]) assert.strictEqual(outTags[key], originalTags[key], `mask ${mask} ${ext}: ${key} changed`);
                 }
             } else {
-                assert.strictEqual(outTags.artist, 'Hexbloop', `mask ${mask} ${ext}: generated artist`);
+                const generatedArtist = outTags.artist ?? '';
+                assert.notStrictEqual(generatedArtist, 'Hexbloop', `mask ${mask} ${ext}: machine must not take artist credit`);
+                assert(['', originalTags.artist ?? ''].includes(generatedArtist),
+                    `mask ${mask} ${ext}: generated metadata leaves artist to the user or source`);
                 assert.strictEqual(outTags.track, '2', `mask ${mask} ${ext}: ordered batch track`);
             }
             const cover = info.streams.some(s => s.codec_type === 'video' && s.disposition?.attached_pic);
