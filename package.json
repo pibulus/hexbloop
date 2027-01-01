@@ -1,7 +1,7 @@
 {
   "name": "hexbloop-electron",
   "productName": "Hexbloop",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -45,7 +45,7 @@
     "type": "git",
     "url": "https://github.com/pibulus/hexbloop.git"
   },
-  "description": "\ud83d\udd2e Hexbloop - Chaos Magic Audio Engine. Transform your audio with mystical digital processing influenced by natural forces.",
+  "description": "🔮 Hexbloop - Chaos Magic Audio Engine. Transform your audio with mystical digital processing influenced by natural forces.",
   "build": {
     "appId": "com.hexbloop.audio",
     "productName": "Hexbloop",
