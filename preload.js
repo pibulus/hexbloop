@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     applyPreset: (name) => ipcRenderer.invoke('apply-preset', name),
     getLunarInfo: () => ipcRenderer.invoke('get-lunar-info'),
     setLunarPin: (pinned) => ipcRenderer.invoke('set-lunar-pin', pinned),
+    setTuning: (tuning) => ipcRenderer.invoke('set-tuning', tuning),
+    auditionAudio: (filePaths) => ipcRenderer.invoke('audition-audio', filePaths),
     onSettingsChanged: (callback) => ipcRenderer.on('settings-changed', (_event, settings) => callback(settings)),
 
     // Read an audio file's bytes so the renderer can A/B play it via a Blob URL

@@ -227,4 +227,145 @@
 .preset-chip:hover { border-color: rgba(232, 121, 249, .5); color: #fffef7; }
 .preset-chip:focus-visible, .lunar-pin:focus-visible { outline: 2px solid #e879f9; outline-offset: 2px; }
 .preset-chip.is-active { background: rgba(232, 121, 249, .22); border-color: rgba(232, 121, 249, .62); color: #fffef7; }
-.app-container:is(.has-receipt, .is-processing) :is(.preset-row, .lunar-row) { display: none; }
+
+/* Fine tuning panel (unfolded from Tune beside the lunar setting) */
+#tuningToggle[aria-expanded="true"] { background: #e879f9; color: #1a0b2e; }
+.tuning-panel {
+    position: absolute;
+    top: 110px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 140;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px 16px;
+    width: max-content;
+    max-width: calc(100vw - 48px);
+    padding: 10px 14px;
+    border: 1px solid rgba(255, 254, 247, .12);
+    border-radius: 14px;
+    background: rgba(18, 13, 26, .95);
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
+    box-shadow: 0 12px 32px rgba(10, 6, 16, .55);
+    color: rgba(255, 254, 247, .85);
+    font: 11px -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+}
+.tuning-panel[hidden] { display: none; }
+.tuning-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    cursor: pointer;
+}
+.tuning-field > span {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .1em;
+    color: rgba(255, 254, 247, .55);
+}
+.tuning-field input[type="range"] {
+    width: 108px;
+    accent-color: #e879f9;
+    cursor: pointer;
+}
+.tuning-field output {
+    min-width: 34px;
+    font-weight: 700;
+    color: #ffeef6;
+    font-variant-numeric: tabular-nums;
+}
+.tuning-field select {
+    border: 1px solid rgba(255, 254, 247, .16);
+    border-radius: 7px;
+    padding: 4px 6px;
+    background: rgba(255, 254, 247, .08);
+    color: #ffeef6;
+    font: 600 11px -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+    cursor: pointer;
+}
+.tuning-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    color: rgba(255, 254, 247, .82);
+    font-size: 11px;
+    font-weight: 500;
+}
+.tuning-check input { accent-color: #e879f9; cursor: pointer; }
+
+/* Audition gate button inside the receipt */
+.print-batch-btn {
+    border: 0;
+    border-radius: 999px;
+    padding: 0 10px;
+    height: 24px;
+    margin-left: 4px;
+    background: #e879f9;
+    color: #1a0b2e;
+    font: 800 10.5px -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.print-batch-btn:hover { background: #f0a6ff; }
+.print-batch-btn[hidden] { display: none; }
+
+/* Measured output from the finished file, distinct from the target */
+.measured-readout {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: 74px;
+    z-index: 112;
+    max-width: calc(100vw - 48px);
+    padding: 3px 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border: 1px solid rgba(255, 254, 247, .1);
+    border-radius: 999px;
+    background: rgba(18, 13, 26, .6);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    color: rgba(255, 254, 247, .78);
+    font: 11px -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+    pointer-events: none;
+}
+.measured-readout[hidden] { display: none; }
+
+/* The hex keeps the news of the run instead of looking empty again */
+.hex-batch-stamp {
+    position: absolute;
+    left: 50%;
+    top: 57%;
+    transform: translate(-50%, -50%);
+    z-index: 6;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border: 1px solid rgba(255, 254, 247, .16);
+    border-radius: 999px;
+    background: rgba(18, 13, 26, .72);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    color: #ffeef6;
+    font: 600 10.5px -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+    letter-spacing: .03em;
+    white-space: nowrap;
+    pointer-events: none;
+}
+.hex-batch-stamp strong { font-weight: 800; color: #e879f9; }
+.hex-batch-stamp[hidden] { display: none; }
+.hexagon-stack.has-batch .orbit-ring {
+    box-shadow: 0 0 42px rgba(232, 121, 249, .28);
+}
+
+/* Audition keeps the recipe controls visible so a tweak re-auditions immediately */
+.app-container:is(.has-receipt:not(.is-audition), .is-processing) :is(.preset-row, .lunar-row) { display: none; }
+.app-container:is(.is-processing) .tuning-panel,
+.app-container:is(.has-receipt:not(.is-audition)) .tuning-panel { display: none; }

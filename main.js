@@ -8,7 +8,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
 // Audio processing modules
 const AudioProcessor = require('./src/audio-processor');
@@ -33,6 +33,13 @@ let preferencesWindow;
 const playbackAllowlist = new Map(); // Selected A/B pair and canonical targets, at most two
 let playbackPairs = [];
 let lastOutputPath = null;
+let auditionTempDir = null;
+
+function cleanupAuditionTemp() {
+    if (!auditionTempDir) return;
+    try { fs.rmSync(auditionTempDir, { recursive: true, force: true }); } catch (e) { /* noop */ }
+    auditionTempDir = null;
+}
 
 // A/B playback loads a file fully into renderer memory (original + processed
 // at once), so cap what we'll hand back — a multi-hour WAV would OOM the tab.
@@ -214,6 +221,7 @@ ipcMain.handle('process-audio', async (event, filePaths) => {
     playbackAllowlist.clear();
     playbackPairs = [];
     lastOutputPath = null;
+    cleanupAuditionTemp();
     
     // Initialize batch naming engine with user preferences
     const namingEngine = new BatchNamingEngine(settings.batch);
@@ -302,7 +310,7 @@ ipcMain.handle('process-audio', async (event, filePaths) => {
             const numbered = discoveredPaths.length > 1 && (settings.batch.numberingStyle !== 'none' ||
                 settings.batch.namingScheme === 'sequential');
             const outcome = await AudioProcessor.processFile(resolvedPath, outputPath, {
-                settings, trackNumber: numbered ? i + 1 : null
+                settings, trackNumber: numbered ? i + 1 : null, measure: true
             });
             if (outcome.skipped) {
                 results.push({ success: false, skipped: true, reason: outcome.reason });
@@ -318,7 +326,9 @@ ipcMain.handle('process-audio', async (event, filePaths) => {
                 success: true,
                 originalFile: filePath,
                 outputFile: outputPath,
-                mysticalName: finalName
+                mysticalName: finalName,
+                measured: outcome.measured || null,
+                targetLufs: outcome.targetLufs ?? null
             });
 
             // Allow the renderer to read these two back for A/B playback
@@ -378,6 +388,84 @@ ipcMain.handle('process-audio', async (event, filePaths) => {
     lastOutputPath = firstSuccessfulOutput;
 
     return results;
+});
+
+// Upstream audition: render a short loop from the first dropped track with the
+// current recipe before committing the whole batch. Writes a bare source excerpt
+// and the processed excerpt so A/B shares one playhead.
+const AUDITION_EXCERPT_SECONDS = 10;
+ipcMain.handle('audition-audio', async (_event, filePaths) => {
+    const preferencesManager = getPreferencesManager();
+    await preferencesManager.whenReady();
+    const settings = preferencesManager.getSettings();
+    if (!settings.processing?.compressing && !settings.processing?.mastering) {
+        return { success: false, skipped: true, reason: 'No sound stages to audition' };
+    }
+    if (planProcessing(settings, filePaths?.[0] || 'source.wav').noOp) {
+        return { success: false, skipped: true, reason: 'No stages active' };
+    }
+    const discovery = await discoverAudioPaths(filePaths, { outputDirectory: settings.ui.outputFolder });
+    const first = discovery.files?.[0];
+    if (!first) return { success: false, skipped: true, reason: 'No supported audio files' };
+
+    cleanupAuditionTemp();
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hexbloop-audition-'));
+    auditionTempDir = tempDir;
+    const sourceExcerpt = path.join(tempDir, 'source-excerpt.wav');
+    const processedExcerpt = path.join(tempDir, 'bloop-excerpt.wav');
+    const ffmpegBin = require('./src/binary-resolver').ffmpeg.path || 'ffmpeg';
+    const trim = spawnSync(ffmpegBin, [
+        '-hide_banner', '-loglevel', 'error', '-y', '-i', first,
+        '-t', String(AUDITION_EXCERPT_SECONDS), '-map', '0:a:0',
+        '-c:a', 'pcm_s24le', sourceExcerpt
+    ], { encoding: 'utf8' });
+    if (trim.status !== 0) {
+        cleanupAuditionTemp();
+        return { success: false, error: 'Could not read that track for audition' };
+    }
+
+    const previewSettings = structuredClone(settings);
+    previewSettings.processing.coverArt = false;
+    previewSettings.processing.metadata = false;
+    previewSettings.processing.renaming = false;
+    previewSettings.output.format = 'wav';
+    previewSettings.output.sampleRate = 0;
+    try {
+        const outcome = await AudioProcessor.processFile(sourceExcerpt, processedExcerpt, {
+            settings: previewSettings, measure: true
+        });
+        if (!outcome?.success) {
+            cleanupAuditionTemp();
+            return { success: false, error: outcome?.reason || 'Audition failed' };
+        }
+        const sourceMeasured = AudioProcessor.measureLoudness(sourceExcerpt);
+        const processedMeasured = outcome.measured || AudioProcessor.measureLoudness(processedExcerpt);
+        const matchTarget = Number.isFinite(sourceMeasured.integratedLufs) && Number.isFinite(processedMeasured.integratedLufs)
+            ? Math.min(sourceMeasured.integratedLufs, processedMeasured.integratedLufs)
+            : null;
+        const matchGainDb = {
+            original: matchTarget != null ? Number((matchTarget - sourceMeasured.integratedLufs).toFixed(2)) : 0,
+            processed: matchTarget != null ? Number((matchTarget - processedMeasured.integratedLufs).toFixed(2)) : 0
+        };
+        playbackPairs = [{ original: sourceExcerpt, processed: processedExcerpt }];
+        playbackAllowlist.clear();
+        return {
+            success: true,
+            audition: true,
+            originalFile: sourceExcerpt,
+            outputFile: processedExcerpt,
+            fileName: path.basename(first),
+            totalFiles: discovery.files.length,
+            excerptSeconds: AUDITION_EXCERPT_SECONDS,
+            measured: processedMeasured,
+            sourceMeasured,
+            targetLufs: outcome.targetLufs ?? AudioProcessor.resolveTargetLufs(settings),
+            matchGainDb
+        };
+    } catch (error) {
+        cleanupAuditionTemp();
+        return { success: false, error: error.message };
+    }
 });
 
 // Preview batch naming without processing
@@ -523,7 +611,7 @@ ipcMain.handle('get-settings', async () => {
     }
 });
 
-const MAIN_SWITCHES = new Set(['mastering', 'compressing', 'echo', 'coverArt', 'metadata', 'renaming']);
+const MAIN_SWITCHES = new Set(['mastering', 'compressing', 'echo', 'coverArt', 'metadata', 'renaming', 'printOnDrop']);
 ipcMain.handle('set-main-switch', async (_event, name, enabled) => {
     if (!MAIN_SWITCHES.has(name) || typeof enabled !== 'boolean') {
         throw new Error('Invalid processing switch');
@@ -538,6 +626,22 @@ ipcMain.handle('set-output-format', async (_event, format) => {
     const preferencesManager = getPreferencesManager();
     await preferencesManager.whenReady();
     await preferencesManager.updateSetting('output.format', format);
+    return preferencesManager.getSettings();
+});
+
+// Tuning dials: Lunar Tape amount (0-100) and Level target loudness.
+ipcMain.handle('set-tuning', async (_event, tuning = {}) => {
+    const preferencesManager = getPreferencesManager();
+    await preferencesManager.whenReady();
+    const current = preferencesManager.getSettings();
+    const amountRaw = Number(tuning?.amount ?? current.lunar?.amount ?? 100);
+    const targetRaw = Number(tuning?.targetLufs ?? current.mastering?.targetLufs ?? -16);
+    if (!Number.isFinite(amountRaw) || !Number.isFinite(targetRaw)) {
+        throw new Error('Invalid tuning values');
+    }
+    const amount = Math.min(100, Math.max(0, Math.round(amountRaw)));
+    const targetLufs = Math.min(-10, Math.max(-24, targetRaw));
+    await preferencesManager.updateSettings({ lunar: { amount }, mastering: { targetLufs } });
     return preferencesManager.getSettings();
 });
 

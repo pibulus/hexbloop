@@ -36,12 +36,34 @@
         <div class="lunar-row" id="lunarRow">
             <span class="lunar-label" id="lunarLabel">Lunar setting</span>
             <button type="button" class="lunar-pin" id="lunarPin" aria-pressed="false" title="Pin this lunar sound for every batch until unpinned">Pin</button>
+            <button type="button" class="lunar-pin" id="tuningToggle" aria-expanded="false" aria-controls="tuningPanel" title="Lunar Tape amount · Level target · Match loudness · Print on drop">Tune</button>
         </div>
         <div class="preset-row" id="presetRow" role="group" aria-label="Quick recipes">
             <span class="preset-row__label">Start with</span>
             <button type="button" class="preset-chip" data-preset="sleeve" title="Same audio, suddenly a record: Artwork + Metadata + Rename only">Sleeve only</button>
-            <button type="button" class="preset-chip" data-preset="level" title="Level only: Master on, everything else off">Level only</button>
+            <button type="button" class="preset-chip" data-preset="level" title="Level only: neutral loudness + limiter, no tape colour">Level only</button>
             <button type="button" class="preset-chip" data-preset="moonTape" title="Moon tape: all five stages on">Moon tape</button>
+        </div>
+        <div class="tuning-panel" id="tuningPanel" role="group" aria-label="Fine tuning" hidden>
+            <label class="tuning-field" for="lunarAmount">
+                <span>Tape amount</span>
+                <input type="range" id="lunarAmount" min="0" max="100" step="5" value="100" aria-label="Lunar Tape amount">
+                <output id="lunarAmountValue" for="lunarAmount">100%</output>
+            </label>
+            <label class="tuning-field" for="targetLufs">
+                <span>Level target</span>
+                <select id="targetLufs" aria-label="Level target loudness">
+                    <option value="-18">−18 LUFS</option>
+                    <option value="-16" selected>−16 LUFS</option>
+                    <option value="-14">−14 LUFS</option>
+                </select>
+            </label>
+            <label class="tuning-check" title="Trim the louder side so A/B compares colour, not level (audition pairs)">
+                <input type="checkbox" id="matchAB" checked><span>Match loudness</span>
+            </label>
+            <label class="tuning-check" title="Skip the audition loop and print the whole batch as soon as it lands">
+                <input type="checkbox" id="printOnDrop"><span>Print on drop</span>
+            </label>
         </div>
         <p id="idleState" class="idle-state" role="status" aria-live="polite"></p>
         <p id="firstRunHint" class="first-run-hint" hidden>Drop audio or a folder · click to browse<span>Originals stay untouched.</span></p>
@@ -49,7 +71,7 @@
         <button type="button" class="output-destination" id="outputDestination" title="Open output folder" aria-label="Open output folder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v10H3z"/></svg><span id="outputPathText">Output folder</span><span aria-hidden="true">↗</span></button>
         </div>
         <section class="batch-receipt hud" id="batchReceipt" aria-label="Batch receipt" hidden>
-                <div class="receipt-count"><span class="ready-dot" aria-hidden="true"></span><strong id="receiptSummary">0 ready</strong><button id="skippedToggle" type="button" aria-expanded="false" aria-controls="skippedPopover" hidden>0 skipped ▾</button></div>
+                <div class="receipt-count"><span class="ready-dot" aria-hidden="true"></span><strong id="receiptSummary">0 ready</strong><button id="skippedToggle" type="button" aria-expanded="false" aria-controls="skippedPopover" hidden>0 skipped ▾</button><button id="printBatchBtn" class="print-batch-btn" type="button" hidden>Print tracks</button></div>
             <div class="skipped-popover" id="skippedPopover" hidden><strong>Skipped files</strong><ul id="receiptIssues" aria-label="Skipped files and reasons"></ul></div>
                 <div class="transport-audio">
                     <button id="previousFile" type="button" aria-label="Previous track" title="Previous track"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v14M19 5l-12 7 12 7z"/></svg></button>
@@ -61,6 +83,7 @@
                 <button id="flipAB" class="ab-pill" type="button" aria-label="Flip original and processed audio" title="Flip A/B"><span data-side="original">A</span><i>/</i><span data-side="processed">B</span></button>
                 <div class="transport-actions"><button id="openOutput" type="button" aria-label="Open output folder">Output ↗</button><div id="utilitySlot"></div></div>
         </section>
+        <div class="measured-readout" id="measuredReadout" hidden></div>
         
         <!-- Hexagonal interface - no text, pure magic -->
         <div class="hexagon-stack" id="hexStack">
@@ -77,6 +100,9 @@
             
             <!-- Central pentagram -->
             <div class="parallax-layer" data-parallax-depth="0.2"><div class="pentagram" id="pentagram">⛧</div></div>
+
+            <!-- Batch stamp: the hex remembers what it just finished -->
+            <div class="hex-batch-stamp" id="hexBatchStamp" hidden><strong id="hexBatchStampCount"></strong><span id="hexBatchStampLabel"></span></div>
         </div>
         
         <!-- Simple processing indicator -->

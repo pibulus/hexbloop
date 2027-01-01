@@ -6,7 +6,7 @@
  */
 
 const ffmpeg = require('fluent-ffmpeg');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -85,8 +85,9 @@ class AudioProcessor {
         }
         
         const pinnedLunar = this.parsePinnedLunar(settings.lunar?.pin);
+        const lunarBase = pinnedLunar || LunarProcessor.getInfluencedParameters();
         const lunarInfluence = processingConfig.stages.compressing
-            ? (pinnedLunar || LunarProcessor.getInfluencedParameters()) : null;
+            ? this.applyLunarAmount(lunarBase, this.resolveLunarAmount(settings)) : null;
         const compressionProfile = lunarInfluence ? {
             overdrive: lunarInfluence.overdrive,
             bass: lunarInfluence.bass,
@@ -378,13 +379,18 @@ class AudioProcessor {
             // Artwork files are now in tempDir and cleaned up automatically by the finally block
 
             console.log(`✅ Successfully processed: ${path.basename(outputPath)}`);
-            return {
+            const result = {
                 success: true,
                 finalName,
                 artwork: artworkResult,
                 processingConfig,
                 metadata: metadataForEmbedding
             };
+            if (options.measure) {
+                result.measured = this.measureLoudness(outputPath);
+                result.targetLufs = this.resolveTargetLufs(settings);
+            }
+            return result;
 
         } finally {
             if (artworkLease && this.artworkWorker === artworkLease) artworkLease.busy = false;
@@ -440,6 +446,95 @@ class AudioProcessor {
             'gain', '-n', '-1'                        // Preserve the input rate
         );
         return args;
+    }
+
+    /** 0..1 dial for how much of the lunar tape colour is in circuit. */
+    static resolveLunarAmount(settings) {
+        const raw = Number(settings?.lunar?.amount);
+        if (!Number.isFinite(raw)) return 1;
+        return Math.min(100, Math.max(0, raw)) / 100;
+    }
+
+    /**
+     * Interpolate lunar tape parameters toward a neutral tape setting.
+     * amount 0 = unity drive, flat EQ, light glue (ratio 2); 1 = full lunar character.
+     */
+    static applyLunarAmount(lunar, amount = 1) {
+        const a = Math.min(1, Math.max(0, Number.isFinite(amount) ? amount : 1));
+        if (a >= 1) return lunar;
+        const scale = value => {
+            const scaled = value * a;
+            return Object.is(scaled, -0) ? 0 : scaled;
+        };
+        return {
+            ...lunar,
+            overdrive: 1 + (lunar.overdrive - 1) * a,
+            bass: scale(lunar.bass),
+            treble: scale(lunar.treble),
+            compand: {
+                ...(lunar.compand || {}),
+                ratio: 2 + ((lunar.compand?.ratio ?? 3) - 2) * a
+            },
+            amount: a
+        };
+    }
+
+    static resolveTargetLufs(settings) {
+        const raw = Number(settings?.mastering?.targetLufs);
+        if (!Number.isFinite(raw)) return -16;
+        return Math.min(-10, Math.max(-24, raw));
+    }
+
+    /**
+     * FFmpeg mastering chain.
+     * Level-only (Master on, Lunar Tape off) is neutral loudness + limiter with
+     * no tape EQ or glue colour. With Lunar Tape in circuit, Master adds its
+     * tape-head EQ tilt on top (glue is skipped when sox already companded).
+     */
+    static buildMasteringFilters(settings = {}, options = {}) {
+        const targetLufs = this.resolveTargetLufs(settings);
+        const levelOnly = Boolean(settings.processing?.mastering && !settings.processing?.compressing);
+        const filters = [];
+        if (!levelOnly) {
+            filters.push(
+                // 1. TAPE-STYLE EQUALIZATION: Warm low-mids, gentle high rolloff
+                'equalizer=f=60:t=q:w=1.2:g=1.0',      // Sub warmth (tape head bump)
+                'equalizer=f=200:t=q:w=1:g=0.8',       // Body / thickness
+                'equalizer=f=2500:t=q:w=1:g=0.4',      // Presence without harshness
+                'equalizer=f=8000:t=q:w=1:g=-0.8'      // Gentle tape rolloff (no brittle highs)
+            );
+            // Compress already applied compand; avoid a second glue compressor.
+            if (!options.alreadyCompanded) filters.push(
+                'acompressor=threshold=-22dB:ratio=2:attack=15:release=120:makeup=1');
+        }
+        filters.push(
+            // Single-pass loudnorm is a TARGET, not a measured guarantee.
+            `loudnorm=I=${targetLufs}:TP=-1.5:LRA=11`,
+            // Sample-peak margin; lossy true peak must be measured after encoding.
+            'alimiter=limit=0.82'
+        );
+        return filters;
+    }
+
+    /**
+     * Measure integrated loudness (EBU R128) and true peak of a finished file.
+     * Distinct from the mastering target — this is the file's actual measured output.
+     */
+    static measureLoudness(filePath) {
+        const ffmpegPath = binaries.ffmpeg.path || 'ffmpeg';
+        const result = spawnSync(ffmpegPath, [
+            '-hide_banner', '-nostats', '-i', filePath, '-map', '0:a:0',
+            '-filter_complex', 'ebur128=peak=true', '-f', 'null', '-'
+        ], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+        const output = `${result.stdout || ''}\n${result.stderr || ''}`;
+        const summaryIndex = output.lastIndexOf('Summary:');
+        const summary = summaryIndex >= 0 ? output.slice(summaryIndex) : output;
+        const integrated = summary.match(/I:\s*(-?[\d.]+)\s*LUFS/);
+        const truePeak = summary.match(/Peak:\s*(-?[\d.]+)\s*dBFS/);
+        return {
+            integratedLufs: integrated ? Number(integrated[1]) : null,
+            truePeakDbtp: truePeak ? Number(truePeak[1]) : null
+        };
     }
 
     /** Parse a pinned lunar snapshot (stored as JSON in settings.lunar.pin). */
@@ -674,24 +769,9 @@ class AudioProcessor {
         return new Promise((resolve, reject) => {
             const sampleRate = settings.output.sampleRate || sourceInfo.sampleRate;
 
-            // TAPE-CASSETTE MASTERING CHAIN:
-            // Warm EQ → optional glue → loudness target → sample-peak safety.
-            const filters = [
-                // 1. TAPE-STYLE EQUALIZATION: Warm low-mids, gentle high rolloff
-                'equalizer=f=60:t=q:w=1.2:g=1.0',      // Sub warmth (tape head bump)
-                'equalizer=f=200:t=q:w=1:g=0.8',       // Body / thickness
-                'equalizer=f=2500:t=q:w=1:g=0.4',      // Presence without harshness
-                'equalizer=f=8000:t=q:w=1:g=-0.8',     // Gentle tape rolloff (no brittle highs)
-            ];
-            // Compress already applied compand; avoid a second glue compressor.
-            if (!options.alreadyCompanded) filters.push(
-                'acompressor=threshold=-22dB:ratio=2:attack=15:release=120:makeup=1');
-            filters.push(
-                // Single-pass loudnorm is a TARGET, not a measured guarantee.
-                'loudnorm=I=-16:TP=-1.5:LRA=11',
-                // Sample-peak margin; lossy true peak must be measured after encoding.
-                'alimiter=limit=0.82');
-            const filterComplex = filters.join(',');
+            // LEVEL / MASTERING CHAIN: neutral when Lunar Tape is off (Level only),
+            // full tape-head EQ tilt when Lunar Tape is in circuit.
+            const filterComplex = this.buildMasteringFilters(settings, options).join(',');
             
             let command = ffmpeg(inputPath)
                 .complexFilter(filterComplex)

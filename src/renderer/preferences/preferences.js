@@ -411,6 +411,18 @@ class PreferencesController {
             return value.replace(INPUT_VALIDATION.DANGEROUS_CHARS, '').slice(0, 2000);
         }
 
+        if (settingPath === 'lunar.amount') {
+            const num = parseFloat(value);
+            if (isNaN(num)) return 100;
+            return Math.min(100, Math.max(0, Math.round(num)));
+        }
+
+        if (settingPath === 'mastering.targetLufs') {
+            const num = parseFloat(value);
+            if (isNaN(num)) return -16;
+            return Math.min(-10, Math.max(-24, num));
+        }
+
         // Handle metadata fields
         if (settingPath.startsWith('metadata.')) {
             if (settingPath === 'metadata.year') {
@@ -675,10 +687,13 @@ class PreferencesController {
         const allowedPaths = [
             'processing.compressing',
             'processing.echo',
+            'processing.printOnDrop',
             'processing.mastering', 
             'processing.coverArt',
             'processing.metadata',
             'processing.renaming',
+            'lunar.amount',
+            'mastering.targetLufs',
             'processing.rename', // v1 preliminary builds
             'processing.naming',
             'metadata.mode',

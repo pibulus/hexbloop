@@ -1,7 +1,7 @@
 {
   "name": "hexbloop-electron",
   "productName": "Hexbloop",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -27,7 +27,9 @@
     "postinstall": "electron-builder install-app-deps",
     "vendor:setup": "node scripts/download-vendor-binaries.js",
     "listening": "node scripts/matched-listening-test.js",
-    "test:lunar": "node test/lunar-tape.test.js"
+    "test:lunar": "node test/lunar-tape.test.js",
+    "test:tuning": "node test/tuning.test.js",
+    "test:audition": "node test/audition-ui.test.js"
   },
   "keywords": [
     "audio",

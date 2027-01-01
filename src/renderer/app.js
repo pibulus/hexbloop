@@ -63,6 +63,10 @@ class HexbloopMystic {
         this.ambientToggle = document.getElementById('ambientToggle');
         this.toggleIcon = document.getElementById('toggleIcon');
         this.isAudioPlaying = false;
+        try { this.matchLoudness = localStorage.getItem('hexbloop-match-loudness') !== 'off'; }
+        catch { this.matchLoudness = true; }
+        this.auditionPaths = null;
+        this.auditionTotal = 0;
         
         // Settings button
         this.settingsButton = document.getElementById('settingsButton');
@@ -76,6 +80,7 @@ class HexbloopMystic {
         document.getElementById('idleRail').appendChild(document.getElementById('utilityRail'));
         this.initProcessingSwitches();
         this.initLunarControls();
+        this.initTuningUI();
         this.initHUD();
         document.getElementById('firstRunHint').hidden = localStorage.getItem('hexbloop-first-output') === 'done';
 
@@ -126,10 +131,16 @@ class HexbloopMystic {
     initHUD() {
         const huds = [...document.querySelectorAll('.hud')];
         const format = document.getElementById('formatMenu');
+        const tuningPanel = document.getElementById('tuningPanel');
+        const tuningToggle = document.getElementById('tuningToggle');
         const closePopovers = () => {
             format.open = false;
             document.getElementById('skippedPopover').hidden = true;
             document.getElementById('skippedToggle').setAttribute('aria-expanded', 'false');
+            if (tuningPanel && !tuningPanel.hidden) {
+                tuningPanel.hidden = true;
+                tuningToggle?.setAttribute('aria-expanded', 'false');
+            }
         };
         document.addEventListener('pointermove', event => {
             for (const hud of huds) {
@@ -139,12 +150,14 @@ class HexbloopMystic {
             }
         });
         document.addEventListener('pointerdown', event => {
-            if (!event.target.closest('.format-menu, #skippedToggle, #skippedPopover')) closePopovers();
+            if (!event.target.closest('.format-menu, #skippedToggle, #skippedPopover, #tuningPanel, #tuningToggle')) closePopovers();
         });
         document.addEventListener('keydown', event => {
             if (event.key === 'Escape') {
-                const restoreFocus = format.open ? format.querySelector('summary') :
-                    !document.getElementById('skippedPopover').hidden ? document.getElementById('skippedToggle') : null;
+                const tuningWasOpen = Boolean(tuningPanel && !tuningPanel.hidden);
+                const restoreFocus = tuningWasOpen ? tuningToggle :
+                    format.open ? format.querySelector('summary') :
+                        !document.getElementById('skippedPopover').hidden ? document.getElementById('skippedToggle') : null;
                 closePopovers();
                 restoreFocus?.focus();
             }
@@ -179,6 +192,16 @@ class HexbloopMystic {
                 button.classList.toggle('is-active',
                     Object.entries(preset).every(([key, value]) => Boolean(settings.processing[key]) === value));
             });
+            const slider = document.getElementById('lunarAmount');
+            const sliderValue = document.getElementById('lunarAmountValue');
+            const amount = Number.isFinite(Number(settings.lunar?.amount)) ? Math.round(Number(settings.lunar.amount)) : 100;
+            if (slider) slider.value = String(Math.min(100, Math.max(0, amount)));
+            if (sliderValue) sliderValue.textContent = `${Math.min(100, Math.max(0, amount))}%`;
+            const targetSelect = document.getElementById('targetLufs');
+            const target = Number.isFinite(Number(settings.mastering?.targetLufs)) ? String(Number(settings.mastering.targetLufs)) : '-16';
+            if (targetSelect && [...targetSelect.options].some(option => option.value === target)) targetSelect.value = target;
+            const printOnDrop = document.getElementById('printOnDrop');
+            if (printOnDrop) printOnDrop.checked = Boolean(settings.processing.printOnDrop);
             this.refreshLunarInfo();
         };
         try { render(await window.electronAPI.getSettings()); }
@@ -186,8 +209,15 @@ class HexbloopMystic {
         window.electronAPI.onSettingsChanged(render);
         controls.forEach(control => control.addEventListener('change', async () => {
             control.disabled = true;
-            try { render(await window.electronAPI.setMainSwitch(control.dataset.mainSwitch, control.checked)); }
-            catch (error) {
+            try {
+                let updated = await window.electronAPI.setMainSwitch(control.dataset.mainSwitch, control.checked);
+                // A new recipe deserves an audition again unless it's just the Print-on-drop toggle itself.
+                if (control.dataset.mainSwitch !== 'printOnDrop' && updated?.processing?.printOnDrop) {
+                    updated = await window.electronAPI.setMainSwitch('printOnDrop', false);
+                }
+                render(updated);
+                if (control.dataset.mainSwitch !== 'printOnDrop') this.maybeReaudition();
+            } catch (error) {
                 render(await window.electronAPI.getSettings());
                 console.error('Processing switch not saved:', error);
             } finally { control.disabled = false; }
@@ -204,10 +234,115 @@ class HexbloopMystic {
         }));
         presetButtons.forEach(button => button.addEventListener('click', async () => {
             presetButtons.forEach(b => { b.disabled = true; });
-            try { render(await window.electronAPI.applyPreset(button.dataset.preset)); }
-            catch (error) { console.error('Preset not applied:', error); }
+            try {
+                let updated = await window.electronAPI.applyPreset(button.dataset.preset);
+                if (updated?.processing?.printOnDrop && typeof window.electronAPI.setMainSwitch === 'function') {
+                    updated = await window.electronAPI.setMainSwitch('printOnDrop', false);
+                }
+                render(updated);
+                this.maybeReaudition();
+            } catch (error) { console.error('Preset not applied:', error); }
             finally { presetButtons.forEach(b => { b.disabled = false; }); }
         }));
+    }
+
+    maybeReaudition() {
+        const container = document.querySelector('.app-container');
+        if (!this.auditionPaths || !container?.classList.contains('is-audition') || this.isProcessing) return;
+        void this.runAudition(this.auditionPaths);
+    }
+
+    initTuningUI() {
+        const panel = document.getElementById('tuningPanel');
+        const toggle = document.getElementById('tuningToggle');
+        const slider = document.getElementById('lunarAmount');
+        const sliderValue = document.getElementById('lunarAmountValue');
+        const targetSelect = document.getElementById('targetLufs');
+        const matchCheck = document.getElementById('matchAB');
+        const printCheck = document.getElementById('printOnDrop');
+        const printBatchBtn = document.getElementById('printBatchBtn');
+
+        const commitTuning = async () => {
+            if (typeof window.electronAPI?.setTuning !== 'function') return;
+            try {
+                const settings = await window.electronAPI.setTuning({
+                    amount: Number(slider?.value ?? 100),
+                    targetLufs: Number(targetSelect?.value ?? -16)
+                });
+                this.currentSettings = settings;
+                this.maybeReaudition();
+            } catch (error) { console.error('Tuning not saved:', error); }
+        };
+
+        toggle?.addEventListener('click', (event) => {
+            event.stopPropagation();
+            if (!panel) return;
+            const open = panel.hidden;
+            panel.hidden = !open;
+            toggle.setAttribute('aria-expanded', String(open));
+            if (open) {
+                document.getElementById('formatMenu').open = false;
+                document.getElementById('skippedPopover').hidden = true;
+                document.getElementById('skippedToggle').setAttribute('aria-expanded', 'false');
+            }
+        });
+        slider?.addEventListener('input', () => {
+            if (sliderValue) sliderValue.textContent = `${slider.value}%`;
+        });
+        slider?.addEventListener('change', commitTuning);
+        targetSelect?.addEventListener('change', commitTuning);
+
+        if (matchCheck) {
+            matchCheck.checked = this.matchLoudness;
+            matchCheck.addEventListener('change', () => {
+                this.matchLoudness = matchCheck.checked;
+                try { localStorage.setItem('hexbloop-match-loudness', this.matchLoudness ? 'on' : 'off'); } catch { /* noop */ }
+                // Apply to any current A/B side immediately.
+                const pair = this.successfulPairs?.[this.selectedPairIndex];
+                if (pair && this.abState) this.applyABVolume(this.abState, pair);
+            });
+        }
+
+        printCheck?.addEventListener('change', async () => {
+            printCheck.disabled = true;
+            try {
+                const updated = await window.electronAPI.setMainSwitch('printOnDrop', printCheck.checked);
+                if (this.currentSettings) this.currentSettings = updated;
+            } catch (error) { console.error('Print on drop not saved:', error); }
+            finally { printCheck.disabled = false; }
+        });
+
+        printBatchBtn?.addEventListener('click', async () => {
+            if (!this.auditionPaths) return;
+            const paths = this.auditionPaths.slice();
+            printBatchBtn.hidden = true;
+            await this.processFiles(paths, { skipAudition: true });
+        });
+    }
+
+    applyABVolume(side, pair) {
+        if (!this.abAudio) return;
+        let factor = 0.85;
+        if (this.matchLoudness && pair?.matchGainDb) {
+            const gainDb = side === 'original' ? pair.matchGainDb.original : pair.matchGainDb.processed;
+            if (Number.isFinite(Number(gainDb))) factor *= Math.pow(10, Number(gainDb) / 20);
+        }
+        this.abAudio.volume = Math.min(1, Math.max(0, factor));
+    }
+
+    setHexBatchStamp(countText, label) {
+        const stamp = document.getElementById('hexBatchStamp');
+        if (!stamp) return;
+        document.getElementById('hexBatchStampCount').textContent = countText;
+        document.getElementById('hexBatchStampLabel').textContent = label;
+        stamp.hidden = false;
+        this.hexStack.classList.add('has-batch');
+    }
+
+    clearHexBatchStamp() {
+        const stamp = document.getElementById('hexBatchStamp');
+        if (stamp) stamp.hidden = true;
+        this.hexStack.classList.remove('has-batch');
     }
 
     initLunarControls() {
@@ -217,6 +352,8 @@ class HexbloopMystic {
             try {
                 const result = await window.electronAPI.setLunarPin(!this.lunarInfo?.pinned);
                 if (result?.lunar) this.renderLunarInfo(result.lunar);
+                if (result?.settings) this.currentSettings = result.settings;
+                this.maybeReaudition();
             } catch (error) { console.error('Lunar pin not saved:', error); }
             finally { pinButton.disabled = false; }
         });
@@ -637,7 +774,7 @@ class HexbloopMystic {
             if (token !== this.playbackToken) { URL.revokeObjectURL(blob.url); return; }
             this.abBlob = blob;
             this.abAudio.src = blob.url;
-            this.abAudio.volume = 0.85;
+            this.applyABVolume(side, pair);
             const playLoaded = async () => {
                 this.pendingMetadataListener = null;
                 if (token !== this.playbackToken) return;
@@ -768,6 +905,12 @@ class HexbloopMystic {
         container.classList.toggle('has-receipt', visible);
         (visible ? document.getElementById('utilitySlot') : document.getElementById('idleRail'))
             .appendChild(document.getElementById('utilityRail'));
+        if (!visible) {
+            const readout = document.getElementById('measuredReadout');
+            if (readout) readout.hidden = true;
+            const printBtn = document.getElementById('printBatchBtn');
+            if (printBtn) printBtn.hidden = true;
+        }
     }
 
     async selectBatchPair(index) {
@@ -784,7 +927,27 @@ class HexbloopMystic {
         const receipt = window.HexbloopBatchReceipt.summarizeBatch(results);
         this.successfulPairs = receipt.ready;
         this.selectedPairIndex = 0;
-        document.getElementById('receiptSummary').textContent = `${receipt.ready.length} ready`;
+        const auditionPair = receipt.ready.length === 1 && receipt.ready[0].audition ? receipt.ready[0] : null;
+        document.querySelector('.app-container').classList.toggle('is-audition', Boolean(auditionPair));
+        const printBtn = document.getElementById('printBatchBtn');
+        if (auditionPair) {
+            const total = Number(auditionPair.totalFiles) || 1;
+            document.getElementById('receiptSummary').textContent = `Audition · ${auditionPair.excerptSeconds || 10}s loop`;
+            if (printBtn) {
+                printBtn.hidden = false;
+                printBtn.textContent = `Print ${total} track${total === 1 ? '' : 's'}`;
+                printBtn.dataset.total = String(total);
+            }
+            this.setHexBatchStamp('Audition', `${auditionPair.fileName || '10s loop'} · press print`);
+        } else {
+            document.getElementById('receiptSummary').textContent = `${receipt.ready.length} ready`;
+            if (printBtn) printBtn.hidden = true;
+            if (receipt.ready.length) {
+                this.setHexBatchStamp(String(receipt.ready.length), receipt.ready.length === 1 ? 'track finished' : 'tracks finished');
+            } else {
+                this.clearHexBatchStamp();
+            }
+        }
         const skipped = document.getElementById('skippedToggle');
         skipped.hidden = !receipt.issues.length;
         skipped.textContent = `${receipt.issues.length} skipped ▾`;
@@ -806,19 +969,38 @@ class HexbloopMystic {
 
     renderReceiptPosition() {
         const pair = this.successfulPairs[this.selectedPairIndex];
-        const label = pair?.outputFile?.split(/[\\/]/).pop() || '';
+        const label = pair?.audition
+            ? `${pair.fileName || 'Audition'} · ${pair.excerptSeconds || 10}s loop`
+            : pair?.outputFile?.split(/[\\/]/).pop() || '';
         const position = document.getElementById('receiptPosition');
         position.textContent = pair
-            ? `${this.selectedPairIndex + 1}/${this.successfulPairs.length} · ${label}` : '';
+            ? (pair.audition ? label : `${this.selectedPairIndex + 1}/${this.successfulPairs.length} · ${label}`) : '';
         position.title = label;
         document.getElementById('previousFile').disabled = this.selectedPairIndex <= 0;
         document.getElementById('nextFile').disabled = this.selectedPairIndex >= this.successfulPairs.length - 1;
         document.getElementById('flipAB').disabled = !pair;
         document.getElementById('pauseAB').disabled = !pair;
+        this.updateMeasuredReadout(pair);
+    }
+
+    updateMeasuredReadout(pair) {
+        const readout = document.getElementById('measuredReadout');
+        if (!readout) return;
+        const measured = pair?.measured;
+        if (!pair || !measured || measured.integratedLufs == null) {
+            readout.hidden = true;
+            readout.textContent = '';
+            return;
+        }
+        const lufs = Number(measured.integratedLufs).toFixed(1);
+        const peak = measured.truePeakDbtp != null ? ` · true peak ${Number(measured.truePeakDbtp).toFixed(1)} dBTP` : '';
+        const target = pair.targetLufs != null ? ` · target ${Number(pair.targetLufs).toFixed(0)} LUFS` : '';
+        readout.textContent = `Measured from the finished file: ${lufs} LUFS${peak}${target}${pair.audition ? ' · audition loop' : ''}`;
+        readout.hidden = false;
     }
 
     // === Audio Processing ===
-    async processFiles(paths) {
+    async processFiles(paths, options = {}) {
         if (this.isProcessing) return;
         const settings = this.currentSettings || await window.electronAPI.getSettings();
         if (!['mastering', 'compressing', 'coverArt', 'metadata', 'renaming'].some(key => settings.processing[key]) &&
@@ -826,8 +1008,23 @@ class HexbloopMystic {
             document.getElementById('idleState').textContent = 'No stages active';
             return;
         }
+        const soundActive = Boolean(settings.processing.compressing || settings.processing.mastering);
+        const canAudition = typeof window.electronAPI?.auditionAudio === 'function'
+            && soundActive
+            && !settings.processing.printOnDrop
+            && options.audition !== false
+            && !options.skipAudition;
+        if (canAudition) {
+            await this.runAudition(paths);
+            return;
+        }
+
         this.isProcessing = true;
+        this.auditionPaths = null;
+        this.auditionTotal = 0;
+        document.querySelector('.app-container').classList.remove('is-audition');
         this.setReceiptVisible(false);
+        this.clearHexBatchStamp();
         this.startProcessing();
 
         // New offering — stop any A/B playback from the previous result
@@ -853,6 +1050,47 @@ class HexbloopMystic {
         } catch (error) {
             console.error('❌ Mystical transformation failed:', error);
             this.showReceipt([{ success: false, fileName: 'Batch', error: 'Processing paused · Output unchanged' }]);
+        } finally {
+            if (this.isProcessing) {
+                this.isProcessing = false;
+                this.stopProcessing();
+            }
+        }
+    }
+
+    async runAudition(paths) {
+        this.isProcessing = true;
+        this.setReceiptVisible(false);
+        this.clearHexBatchStamp();
+        this.startProcessing();
+        this.progressText.textContent = 'Auditioning 10s…';
+        this.clearAB();
+        try {
+            const result = await window.electronAPI.auditionAudio(paths);
+            if (!result?.success) {
+                this.isProcessing = false;
+                this.stopProcessing();
+                if (result?.skipped) {
+                    document.getElementById('idleState').textContent = result.reason === 'No stages active'
+                        ? 'No stages active' : (result.reason || 'Nothing to audition');
+                    this.clearHexBatchStamp();
+                } else {
+                    this.showReceipt([{ success: false, fileName: 'Audition', error: result?.error || 'Audition failed' }]);
+                }
+                return;
+            }
+            this.auditionPaths = paths;
+            this.auditionTotal = result.totalFiles || 1;
+            const receipt = this.showReceipt([result]);
+            if (receipt.ready.length > 0) {
+                localStorage.setItem('hexbloop-first-output', 'done');
+                document.getElementById('firstRunHint').hidden = true;
+                await this.loadABResult(0);
+            }
+        } catch (error) {
+            console.error('❌ Audition failed:', error);
+            if (this.isProcessing) { this.isProcessing = false; this.stopProcessing(); }
+            this.showReceipt([{ success: false, fileName: 'Audition', error: 'Preview paused · try again' }]);
         } finally {
             if (this.isProcessing) {
                 this.isProcessing = false;

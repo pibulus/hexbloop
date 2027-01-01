@@ -16,13 +16,18 @@ const DEFAULT_SETTINGS = {
     processing: {
         compressing: true,      // Lunar Tape: sox effects (lunar-influenced saturation, EQ, dynamics)
         echo: false,            // Space send: lunar echo is off unless switched in
-        mastering: true,        // Master: FFmpeg mastering (EQ, compression, limiting)
+        mastering: true,        // Level: FFmpeg loudness targeting, limiting (and tape EQ only with Lunar Tape in circuit)
         coverArt: true,         // Sleeve artwork generation
         metadata: true,
-        renaming: true
+        renaming: true,
+        printOnDrop: false      // false = audition a 10s loop first; true = print the whole batch on drop
     },
     lunar: {
-        pin: ''                 // JSON snapshot of a pinned lunar setting ('' = follow tonight's moon)
+        pin: '',                // JSON snapshot of a pinned lunar setting ('' = follow tonight's moon)
+        amount: 100             // 0-100: how much of the lunar tape colour is dialled in
+    },
+    mastering: {
+        targetLufs: -16         // Level target loudness (-18 / -16 / -14); measured output reported separately
     },
     metadata: {
         mode: 'generated',     // 'generated' | 'custom' — independent of renaming
@@ -78,10 +83,15 @@ const SETTINGS_SCHEMA = {
         mastering: 'boolean',
         coverArt: 'boolean',
         metadata: 'boolean',
-        renaming: 'boolean'
+        renaming: 'boolean',
+        printOnDrop: 'boolean'
     },
     lunar: {
-        pin: 'string'
+        pin: 'string',
+        amount: 'number'
+    },
+    mastering: {
+        targetLufs: 'number'
     },
     metadata: {
         mode: ['generated', 'custom'],

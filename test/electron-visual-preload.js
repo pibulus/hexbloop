@@ -1,9 +1,10 @@
 const { contextBridge } = require('electron');
 const settings = {
-    processing: { compressing: true, echo: false, mastering: true, coverArt: true, metadata: true, renaming: true },
+    processing: { compressing: true, echo: false, mastering: true, coverArt: true, metadata: true, renaming: true, printOnDrop: false },
     output: { format: 'mp3', sampleRate: 0, mp3Bitrate: 192 },
     ui: { outputFolder: '/Documents/HexbloopOutput', ambientAudio: false },
-    lunar: { pin: '' }
+    lunar: { pin: '', amount: 100 },
+    mastering: { targetLufs: -16 }
 };
 const lunar = { pinned: false, label: 'Waning Crescent · muffled warmth', description: 'Waning Crescent deep_night processing (fading)' };
 contextBridge.exposeInMainWorld('electronAPI', {
@@ -21,6 +22,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
         return settings;
     },
     getLunarInfo: async () => (settings.lunar.pin ? { ...lunar, pinned: true } : lunar),
+    setTuning: async tuning => { settings.lunar.amount = tuning.amount; settings.mastering.targetLufs = tuning.targetLufs; return settings; },
+    auditionAudio: async paths => ({ success: true, audition: true, originalFile: '/tmp/a.wav', outputFile: '/tmp/b.wav', fileName: paths[0] || 'demo.wav', totalFiles: paths.length, excerptSeconds: 10, measured: { integratedLufs: -15.2, truePeakDbtp: -1.6 }, targetLufs: -16, matchGainDb: { original: -1.2, processed: 0 } }),
     setLunarPin: async pinned => {
         settings.lunar.pin = pinned ? JSON.stringify({ settingLabel: lunar.label }) : '';
         return { settings, lunar: { ...lunar, pinned } };
